@@ -1,0 +1,6 @@
+{
+  "name": "DIETAI24",
+  "description": "AI-Powered Indian Food Nutrition Intelligence — From Food Image to Complete Nutritional Analysis.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
