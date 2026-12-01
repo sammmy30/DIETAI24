@@ -1,66 +1,176 @@
+
+
 # DIETAI24 — AI-Powered Indian Food Nutrition Intelligence
 
-**From Food Image to Complete Nutritional Analysis.**
+**Live Application:** https://dietai24-frontend.onrender.com  
+**Application Server:** https://dietai24-backend.onrender.com
 
-DIETAI24 helps users photograph or upload any Indian meal, identify multiple food items on the plate, estimate approximate portion weights in grams, calculate database-grounded calories and nutrients (IFCT 2017 / ICMR-NIN), and understand meal balance without clutter or judgment.
+## Overview
 
-## Project Structure
+DIETAI24 is a full-stack, AI-powered Indian food recognition and nutrition analysis application. It combines Google Gemini Vision, multi-food recognition, visual portion estimation, and IFCT 2017 / ICMR-NIN nutritional references to transform meal images into structured nutritional insights.
 
-```
-DIETAI24/
-  src/                  # React + Vite + TypeScript + Tailwind CSS frontend
-    components/         # Modular UI components (TopBar, MealReport, HealthAssessment, etc.)
-    pages/              # Home, Scanner, FoodExplorer, MealJournal, Analytics
-    services/           # Typed API client (/api/*)
-    lib/                # Pure nutrition math, health assessment, and unit tests
-    data/               # IFCT/ICMR-grounded Indian food nutrition catalog & demo presets
-    types/              # Shared TypeScript interfaces
-  server.ts             # Express + Node SQLite + Server-Side Vision API + Vite dev server (port 3000)
-  backend/              # Standalone modular Python FastAPI backend
-    main.py             # FastAPI endpoints (/health, /predict, /foods, /nutrition/{food_name}, /meals)
-    database.py         # SQLAlchemy configuration (SQLite default, PostgreSQL ready)
-    models/             # ORM models
-    schemas/            # Pydantic validation schemas
-    services/           # ImageProcessor, FoodDetector (YOLO), FoodClassifier (MobileNetV3), PortionEstimator, NutritionCalculator, HealthAssessment
-    data/               # indian_food_nutrition.csv
-```
+It identifies individual dishes, estimates serving quantities, and generates nutritional breakdowns through an interactive AI Meal Scanner, Nutrition Dashboard, and Meal Journal.
 
-## Running the Full-Stack App (Port 3000)
+## Complete Features & Descriptions
 
-```bash
-npm install
-npm run dev
-```
+### 1. AI-Powered Meal Image Analysis (`POST /api/predict`)
 
-Visit `http://localhost:3000`.
+- **Gemini Vision Integration:** Uses Google's Gemini Vision to analyze uploaded meal images and recognize visible food items.
+- **Multi-Food Recognition:** Identifies multiple dishes within a single image, including combinations such as rice, dal, chapati, sabzi, and curd.
+- **Image Upload:** Supports JPG, JPEG, PNG, and WEBP formats, with an upload limit of 10 MB.
+- **Camera Capture:** Allows users to capture meal photographs directly through their device camera.
+- **Sample Meal Demonstration:** Includes a Homestyle North Indian Vegetarian Thali with sample nutritional information.
+- **Live AI Vision:** Supports AI-powered image analysis alongside sample demonstration plates.
 
-### Running Unit Tests
+### 2. Intelligent Portion Estimation & Nutrition Analysis
 
-```bash
-npx --yes tsx --test src/lib/nutritionEngine.test.ts
-```
+- **Visual Portion Estimation:** Estimates approximate food quantities in grams using 2D visual information from meal images.
+- **Quantity-Based Processing:** Uses estimated serving quantities to calculate nutritional contributions for individual food items.
+- **Macronutrient Analysis:** Presents estimated calories, protein, carbohydrates, and fats.
+- **Additional Nutrients:** Includes fiber and sugar information where available.
+- **Indian Food Composition References:** Uses available nutritional information grounded in IFCT 2017 / ICMR-NIN references.
+- **Complete Meal Breakdown:** Organizes recognized food items and their estimated nutritional values into a structured meal analysis.
 
-## Running the Standalone Python FastAPI Backend
+### 3. Food Database & Nutrition Lookup
 
-```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
-```
+- `GET /api/foods` — Retrieves available food information.
+- `GET /api/nutrition/:foodName` — Retrieves nutritional details for a selected food.
+- Provides food-related information to support the application's nutritional analysis.
+
+### 4. Meal Journal & Record Management (`/api/meals`)
+
+- **Meal Saving:** Stores meal records for future reference.
+- **Meal History:** Retrieves previously saved meal information.
+- **Record Management:** Allows users to manage and delete saved meal entries.
+- **Nutrition Tracking:** Connects recorded meals with the application's nutrition dashboard.
+
+### 5. Nutrition Dashboard & Analytics (`/api/analytics`)
+
+- **Daily Nutrition Overview:** Presents nutritional information through the dashboard.
+- **Nutrition Visualization:** Uses Recharts to display nutritional data through graphical components.
+- **Meal Insights:** Provides an overview of recorded meal information.
+- **Profile Management:** Supports retrieving and updating user profile details.
+
+### 6. Responsive User Interface
+
+- Developed using React, TypeScript, Vite, and Tailwind CSS.
+- Includes dedicated **Home, Scanner, Journal, and Analytics** sections.
+- Provides an intuitive interface for uploading and analyzing meal images.
+- Features a responsive layout designed for desktop and mobile devices.
+
+## Technology Stack
+
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS
+- **Backend:** Node.js, Express.js, TypeScript
+- **AI & Vision:** Google Gemini Vision, Google GenAI SDK
+- **Database:** SQLite
+- **Image Processing:** Multer
+- **Data Visualization:** Recharts
+- **Additional Service:** Python, FastAPI
+- **Development Tools:** npm, Git, GitHub
+- **Cloud Deployment:** Render
+
+## AI Processing Workflow
+
+The application follows an image-to-nutrition processing pipeline:
+
+1. **Image Acquisition** — User uploads a meal photograph or captures one using the camera.
+2. **Image Analysis** — Gemini Vision processes the image to identify visible food items.
+3. **Food Recognition** — Individual dishes are identified and organized.
+4. **Portion Estimation** — Approximate serving quantities are estimated using visual cues.
+5. **Nutrition Processing** — Nutritional information is generated using identified food items and estimated portions.
+6. **Results Presentation** — The application displays a structured nutritional breakdown.
+7. **Meal Management** — Meal information can be saved and accessed through the meal journal.
 
 ## API Endpoints
 
-- `GET /api/health` (and `/health`) — Service & AI engine mode status (`live-vision-pipeline` vs `demo-mode`, YOLO/MobileNetV3 weight status)
-- `POST /api/predict` (and `/predict`) — Multi-food detection, classification, bounding boxes, gram estimates & nutrition calculation
-- `GET /api/foods` (and `/foods`) — Searchable & category-filterable Indian food database
-- `GET /api/nutrition/{foodName}` (and `/nutrition/{foodName}`) — Per-portion nutrition calculation
-- `GET /api/meals`, `POST /api/meals`, `DELETE /api/meals/{mealId}` — SQLite meal journal persistence
-- `GET /api/profile`, `PUT /api/profile` — Lightweight Name + Age + Goal settings
-- `GET /api/analytics`, `GET /api/recommendations` — Daily/weekly summaries & DB-backed suggestions
+The application uses REST APIs for communication between the frontend and application server.
+
+**System**
+- `GET /api/health` — Checks application server status.
+
+**Food Recognition & Nutrition**
+- `POST /api/predict` — Processes uploaded meal images.
+- `GET /api/foods` — Retrieves food information.
+- `GET /api/nutrition/:foodName` — Retrieves nutritional details.
+
+**Meal Management**
+- `GET /api/meals` — Retrieves saved meal records.
+- `POST /api/meals` — Saves meal information.
+- `DELETE /api/meals/:mealId` — Deletes a meal record.
+
+**User Profile & Analytics**
+- `GET /api/profile` — Retrieves profile information.
+- `PUT /api/profile` — Updates profile information.
+- `GET /api/analytics` — Retrieves nutrition analytics.
+
+## Local Setup & Installation
+
+### Prerequisites
+
+- Node.js and npm
+- Google Gemini API key
+- Python 3.10+ (for the additional FastAPI service, if required)
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/sammmy30/DIETAI24.git
+cd DIETAI24
+```
+
+### 2. Install Dependencies
+
+```bash
+npm install
+```
+
+### 3. Configure Environment Variables
+
+Create a `.env` file in the root directory:
+
+```env
+APP_URL=http://localhost:3000
+GEMINI_API_KEY=your_gemini_api_key
+SQLITE_DB_PATH=dietai24.db
+VITE_API_BASE_URL=
+```
+
+Replace the placeholder with your Gemini API key. Keep your `.env` file private and never commit it to GitHub.
+
+### 4. Run the Application
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:3000` in your browser.
+
+### 5. Production Build
+
+```bash
+npm run build
+npm run start
+```
 
 ## Deployment
 
-- **Frontend (Vercel)**: `vercel.json` is preconfigured (`npm run build` -> `dist/`). Set `VITE_API_BASE_URL` if pointing to a separate backend URL.
-- **Backend (Render)**: `render.yaml` is preconfigured for `backend/` (`uvicorn main:app --host 0.0.0.0 --port $PORT`). Upgrade SQLite to PostgreSQL by setting `DATABASE_URL=postgresql+psycopg2://...`.
+- **Frontend:** Deployed on Render using the Vite production build – [DIETAI24 Frontend](https://dietai24-frontend.onrender.com).
+- **Backend:** Deployed on Render via `render.yaml` using the Node.js and Express application server – [DIETAI24 Backend](https://dietai24-backend.onrender.com).
+
+## License & Disclaimer
+
+**License:** Refer to the repository's LICENSE file for permissions regarding usage, modification, and distribution. If no license is included, the project remains under its default copyright protection.
+
+**Nutrition Disclaimer:** Food recognition, portion weights, and nutritional values are estimates based on image analysis and available nutritional references. Portion estimation uses 2D visual cues and does not represent exact scale measurements. Results may vary depending on image quality, ingredients, preparation methods, and serving sizes. DIETAI24 is intended for general nutritional awareness and does not replace professional dietary or medical advice.
+
+---
+
+<p align="center">
+
+**DIETAI24**
+
+*From Food Image to Complete Nutritional Analysis.*
+
+</p>
+
