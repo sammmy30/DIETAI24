@@ -2,8 +2,8 @@
 
 # DIETAI24 — AI-Powered Indian Food Nutrition Intelligence
 
-**Live Application:** https://dietai24-frontend.onrender.com  
-**Application Server:** https://dietai24-backend.onrender.com
+Live Application:** https://dietai24-frontend.onrender.com  
+Application Server:** https://dietai24-backend.onrender.com
 
 ## Overview
 
