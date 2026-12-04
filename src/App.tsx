@@ -46,10 +46,10 @@ const DEFAULT_PROFILE: UserProfile = {
   skippedProfile: false,
 };
 
-// Load optional guest personalization from this browser.
+// Guest personalization is temporary and limited to this browser tab.
 function getGuestProfile(): UserProfile {
   try {
-    const saved = localStorage.getItem('dietai24_guest_profile');
+    const saved = sessionStorage.getItem('dietai24_guest_profile');
 
     if (saved) {
       return {
@@ -58,10 +58,10 @@ function getGuestProfile(): UserProfile {
       };
     }
   } catch {
-    // Use the default profile if stored data is invalid.
+    // Use default profile if stored data is invalid.
   }
 
-  return DEFAULT_PROFILE;
+  return { ...DEFAULT_PROFILE };
 }
 
 export default function App() {
@@ -124,7 +124,7 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Load personal data only after Firebase confirms authentication.
+  // Load personal data belonging to the authenticated Firebase user.
   const loadAllData = useCallback(async () => {
     try {
       setBackendError(null);
@@ -163,6 +163,12 @@ export default function App() {
 
     if (authUser) {
       setLoading(true);
+
+      // Never display the previous guest's profile while loading.
+      setProfile({ ...DEFAULT_PROFILE });
+      setMeals([]);
+      setAnalytics(null);
+
       loadAllData();
     } else {
       setMeals([]);
@@ -171,7 +177,6 @@ export default function App() {
       setBackendError(null);
       setLoading(true);
 
-      // Public information remains available without login.
       Promise.all([fetchHealth(), fetchFoods()])
         .then(([healthRes, foodsRes]) => {
           setHealthStatus(healthRes);
@@ -187,7 +192,7 @@ export default function App() {
     }
   }, [authReady, authUser, loadAllData]);
 
-  // Save profile locally for guests, or privately on the server for users.
+  // Save guest profiles temporarily or authenticated profiles privately.
   const handleSaveProfile = async (
     patch: Partial<UserProfile>,
   ) => {
@@ -199,7 +204,7 @@ export default function App() {
 
       setProfile(updated);
 
-      localStorage.setItem(
+      sessionStorage.setItem(
         'dietai24_guest_profile',
         JSON.stringify(updated),
       );
@@ -237,8 +242,12 @@ export default function App() {
   const handleLogout = async () => {
     try {
       await signOut(auth);
+
       setActivePage('home');
       setShowAuthPage(false);
+      setMeals([]);
+      setAnalytics(null);
+      setProfile(getGuestProfile());
     } catch (err) {
       setBackendError(
         err instanceof Error
