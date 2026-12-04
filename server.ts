@@ -1,4 +1,4 @@
-import dotenv from 'dotenv';
+﻿import dotenv from 'dotenv';
 dotenv.config();
 
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -331,6 +331,435 @@ function getAllMeals(userId: string): SavedMeal[] {
     overallAssessment: JSON.parse(String(row.assessment_json)),
   }));
 }
+function analyzeDemoPreset(presetId: string): MealAnalysisResponse | null {
+  const preset = DEMO_MEAL_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return null;
+
+  const foods = getAllFoods();
+  const items: DetectedFoodItem[] = preset.items
+    .map((seed, idx) => {
+      const food = foods.find((f) => f.id === seed.foodId);
+      if (!food) return null;
+      return buildDetectedItemFromFood(food, seed.estimatedGrams, {
+        detectionId: `det-${preset.id}-${idx + 1}`,
+        detectedLabel: seed.detectedLabel,
+        confidence: seed.confidence,
+        uncertain: seed.uncertain,
+        uncertaintyNote: seed.uncertaintyNote,
+        bbox: seed.bbox,
+        portionEstimateNote: seed.portionEstimateNote,
+      });
+    })
+    .filter((x): x is DetectedFoodItem => x !== null);
+
+  const totals = calculateMealTotals(items);
+  const overallAssessment = assessCompleteMeal(items, totals);
+
+  return {
+    analysisId: `demo-${Date.now()}`,
+    mode: 'demo-preset',
+    engineLabel: 'Explicit Demo Mode (Calibrated Sample Meal ΓÇö Local YOLO/MobileNetV3 weights not loaded)',
+    mealTitle: preset.title,
+    mealDescription: preset.description,
+    imageWidth: 1200,
+    imageHeight: 900,
+    items,
+    totals,
+    overallAssessment,
+  };
+}
+
+async function analyzeImageWithVision(
+  imageBuffer: Buffer,
+  mimeType: string,
+): Promise<MealAnalysisResponse> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw Object.assign(
+      new Error(
+        'Live AI meal vision is not configured on this server. Try one of the Demo Meal plates or add food items manually.',
+      ),
+      { statusCode: 503 },
+    );
+  }
+
+  const foods = getAllFoods();
+  const catalogNames = foods.map((f) => f.name).join(', ');
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const prompt = `Analyze this meal photo. Identify the exact dish(es), preparation style, and visible accompaniments, and detect EVERY separate food item visible on the plate (do not merge separate bowls, breads, rice, curries, or side vegetables).
+Reference Catalog: [${catalogNames}]
+ACCURACY & DESCRIPTION RULES:
+1. mealTitle: Identify the exact dish and type clearly (e.g. "Hyderabadi Chicken Dum Biryani", "Vegetable Biryani", "Masala Dosa with Sambar & Coconut Chutney", or for a multi-item plate give a concise specific meal name like "Steamed Basmati Rice with Chole & Stir-Fried Vegetables").
+2. mealDescription: Write 1-2 natural, meaningful sentences specific to this uploaded photo explaining what type of dish/meal it is, its main visible ingredients, preparation style, and visible accompaniments. ONLY mention ingredients and accompaniments that are actually visible or confidently identifiedΓÇönever invent hidden items or use generic boilerplate.
+3. Estimate each visible food item's gram weight separately using realistic single-plate serving cues (e.g. steamed rice side 130-175 g, curry/chole serving 140-185 g, cooked/stir-fried vegetables 90-130 g, 1 roti 35-45 g, 1 katori dal/curd 120-150 g, biryani serving 240-320 g). Never inflate portions.
+4. Set matchedFoodName to an EXACT name from Reference Catalog ONLY if it is genuinely that dish, otherwise "" (never force a wrong match).
+5. When matchedFoodName is "", provide realistic per-100g macros (calories, protein, carbs, fat, fiber) consistent with Atwater energy math (calories ~ 4*protein + 4*carbs + 9*fat). Never invent sodium.
+6. Set uncertain=true with a concise uncertaintyNote whenever dish identity, hidden oil/ghee, or portion size is uncertain from the photo.
+Return for each item:
+- detectedLabel: truthful food name
+- matchedFoodName: exact Reference Catalog name or ""
+- estimatedCategory: one of [Breakfast, Rice dishes, Breads, Curries, Vegetables, Fruits, Snacks, Dairy, Desserts, Non-vegetarian foods]
+- estimatedGrams: realistic gram weight for this visible serving
+- portionEstimateNote: short visual clue (e.g. "1 medium rice portion (~155 g)")
+- confidence: 0.0-1.0
+- uncertain: boolean
+- uncertaintyNote: short note if uncertain, else ""
+- estimatedCaloriesPer100g, estimatedProteinPer100g, estimatedCarbsPer100g, estimatedFatPer100g, estimatedFiberPer100g
+- ymin, xmin, ymax, xmax: 0..1000 normalized bounding box around that item
+If no food is visible, set noFoodDetected=true with empty items.`;
+
+  const responseSchema = {
+    type: Type.OBJECT,
+    properties: {
+      noFoodDetected: { type: Type.BOOLEAN },
+      message: { type: Type.STRING },
+      mealTitle: { type: Type.STRING },
+      mealDescription: { type: Type.STRING },
+      items: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            detectedLabel: { type: Type.STRING },
+            matchedFoodName: { type: Type.STRING },
+            estimatedCategory: { type: Type.STRING },
+            estimatedGrams: { type: Type.NUMBER },
+            portionEstimateNote: { type: Type.STRING },
+            confidence: { type: Type.NUMBER },
+            uncertain: { type: Type.BOOLEAN },
+            uncertaintyNote: { type: Type.STRING },
+            estimatedCaloriesPer100g: { type: Type.NUMBER },
+            estimatedProteinPer100g: { type: Type.NUMBER },
+            estimatedCarbsPer100g: { type: Type.NUMBER },
+            estimatedFatPer100g: { type: Type.NUMBER },
+            estimatedFiberPer100g: { type: Type.NUMBER },
+            ymin: { type: Type.NUMBER },
+            xmin: { type: Type.NUMBER },
+            ymax: { type: Type.NUMBER },
+            xmax: { type: Type.NUMBER },
+          },
+          required: [
+            'detectedLabel',
+            'estimatedGrams',
+            'portionEstimateNote',
+            'confidence',
+            'uncertain',
+            'ymin',
+            'xmin',
+            'ymax',
+            'xmax',
+          ],
+        },
+      },
+    },
+    required: ['noFoodDetected', 'mealTitle', 'mealDescription', 'items'],
+  };
+
+  const imagePart = {
+    inlineData: {
+      mimeType,
+      data: imageBuffer.toString('base64'),
+    },
+  };
+
+  const candidates: Array<{ model: string; thinkingLevel: ThinkingLevel; timeoutMs: number }> = [
+  { model: 'gemini-3.5-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 30000 },
+  { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 30000 },
+];
+
+  let responseText = '';
+  let lastError: unknown = null;
+
+  for (const candidate of candidates) {
+    try {
+      const response = await ai.models.generateContent({
+        model: candidate.model,
+        contents: {
+          parts: [imagePart, { text: prompt }],
+        },
+        config: {
+          abortSignal: AbortSignal.timeout(candidate.timeoutMs),
+          thinkingConfig: { thinkingLevel: candidate.thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema,
+        },
+      });
+      let extracted = '';
+      try {
+        extracted = (response.text ?? '').trim();
+      } catch {
+        const parts = response.candidates?.[0]?.content?.parts;
+        if (Array.isArray(parts)) {
+          extracted = parts
+            .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+            .join('')
+            .trim();
+        }
+      }
+      responseText = extracted;
+      if (responseText) break;
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`Vision model ${candidate.model} failed:`, msg);
+    }
+  }
+
+  const rawText = responseText;
+  if (!rawText) {
+    if (lastError) throw lastError;
+    throw new Error('The AI vision service returned an empty response. Please try another photo.');
+  }
+
+  let parsed: {
+    noFoodDetected?: boolean;
+    message?: string;
+    mealTitle?: string;
+    mealDescription?: string;
+    items?: Array<{
+      detectedLabel: string;
+      matchedFoodName?: string;
+      estimatedCategory?: string;
+      estimatedGrams: number;
+      portionEstimateNote: string;
+      confidence: number;
+      uncertain: boolean;
+      uncertaintyNote?: string;
+      estimatedCaloriesPer100g?: number;
+      estimatedProteinPer100g?: number;
+      estimatedCarbsPer100g?: number;
+      estimatedFatPer100g?: number;
+      estimatedFiberPer100g?: number;
+      ymin: number;
+      xmin: number;
+      ymax: number;
+      xmax: number;
+    }>;
+  } = {};
+
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error('Could not read the food detection output cleanly. Please try scanning again.');
+  }
+
+  const parsedItems = Array.isArray(parsed?.items) ? parsed.items : [];
+
+  if (parsed?.noFoodDetected || parsedItems.length === 0) {
+    return {
+      analysisId: `vision-${Date.now()}`,
+      mode: 'live-vision',
+      engineLabel: 'Live AI Vision Pipeline (Connected)',
+      imageWidth: 1200,
+      imageHeight: 900,
+      items: [],
+      totals: calculateMealTotals([]),
+      overallAssessment: assessCompleteMeal([], calculateMealTotals([])),
+      noFoodDetected: true,
+      message:
+        parsed?.message ||
+        'No recognizable food items were found in this image. Please upload a clearer meal photo or add foods manually.',
+    };
+  }
+
+  const validCategories = new Set<FoodCategory>([
+    'Breakfast',
+    'Rice dishes',
+    'Breads',
+    'Curries',
+    'Vegetables',
+    'Fruits',
+    'Snacks',
+    'Dairy',
+    'Desserts',
+    'Non-vegetarian foods',
+  ]);
+
+  const normalizeFoodCategory = (cat?: string, label?: string): FoodCategory => {
+    const trimmed = (cat || '').trim() as FoodCategory;
+    if (validCategories.has(trimmed)) return trimmed;
+    const lower = (label || '').toLowerCase();
+    if (/(rice|biryani|pulao|khichdi)/.test(lower)) return 'Rice dishes';
+    if (/(roti|naan|paratha|chapati|bread|pav|toast)/.test(lower)) return 'Breads';
+    if (/(vegetable|veggie|broccoli|salad|sabzi|bhindi|gobi|beans|corn|pepper)/.test(lower))
+      return 'Vegetables';
+    if (/(curry|dal|chole|rajma|paneer|sambar|korma|gravy)/.test(lower)) return 'Curries';
+    if (/(chicken|fish|egg|mutton|prawn|meat)/.test(lower)) return 'Non-vegetarian foods';
+    if (/(fruit|apple|banana|mango|papaya|orange|berry)/.test(lower)) return 'Fruits';
+    if (/(curd|yogurt|milk|lassi|buttermilk)/.test(lower)) return 'Dairy';
+    if (/(sweet|halwa|jamun|kheer|dessert|cake)/.test(lower)) return 'Desserts';
+    return 'Curries';
+  };
+
+  const detectedItems: DetectedFoodItem[] = parsedItems.map((raw, idx) => {
+    const matched =
+      (raw.matchedFoodName ? matchFoodByName(raw.matchedFoodName, foods) : null) ||
+      matchFoodByName(raw.detectedLabel || '', foods);
+
+    const clamp = (val: number, min: number, max: number) =>
+      Math.max(min, Math.min(max, Number.isFinite(val) ? val : min));
+
+    const xmin = clamp(raw.xmin, 0, 950);
+    const ymin = clamp(raw.ymin, 0, 950);
+    const xmax = clamp(raw.xmax, xmin + 40, 1000);
+    const ymax = clamp(raw.ymax, ymin + 40, 1000);
+
+    const bbox = {
+      x: Math.round((xmin / 10) * 10) / 10,
+      y: Math.round((ymin / 10) * 10) / 10,
+      width: Math.round(((xmax - xmin) / 10) * 10) / 10,
+      height: Math.round(((ymax - ymin) / 10) * 10) / 10,
+    };
+
+    const grams = clamp(Math.round(raw.estimatedGrams || 100), 5, 1500);
+    const confidence = clamp(raw.confidence, 0.05, 0.99);
+    const isUncertain = Boolean(raw.uncertain) || confidence < 0.75;
+
+    if (matched) {
+      return buildDetectedItemFromFood(matched, grams, {
+        detectionId: `det-vision-${Date.now()}-${idx}`,
+        detectedLabel: raw.detectedLabel,
+        confidence,
+        uncertain: isUncertain,
+        uncertaintyNote:
+          raw.uncertaintyNote ||
+          (isUncertain
+            ? 'Visual recognition or portion size is approximate ΓÇö verify or adjust grams below.'
+            : undefined),
+        bbox,
+        portionEstimateNote:
+          raw.portionEstimateNote || `Approximate visual estimate (~${grams} g)`,
+      });
+    }
+
+    const hasVisionEstimate =
+      typeof raw.estimatedCaloriesPer100g === 'number' &&
+      Number.isFinite(raw.estimatedCaloriesPer100g) &&
+      raw.estimatedCaloriesPer100g > 0;
+
+    if (hasVisionEstimate) {
+      let cal100 = clamp(raw.estimatedCaloriesPer100g ?? 0, 0, 900);
+      const pro100 = clamp(raw.estimatedProteinPer100g ?? 0, 0, 100);
+      const carb100 = clamp(raw.estimatedCarbsPer100g ?? 0, 0, 100);
+      const fat100 = clamp(raw.estimatedFatPer100g ?? 0, 0, 100);
+      const atwaterCal = Math.round(pro100 * 4 + carb100 * 4 + fat100 * 9);
+      if (atwaterCal > 0 && Math.abs(cal100 - atwaterCal) > Math.max(25, atwaterCal * 0.2)) {
+        cal100 = atwaterCal;
+      }
+      const fib100 =
+        typeof raw.estimatedFiberPer100g === 'number' && Number.isFinite(raw.estimatedFiberPer100g)
+          ? clamp(raw.estimatedFiberPer100g, 0, 60)
+          : null;
+
+      const syntheticFood: FoodDatabaseEntry = {
+        id: `vision-est-${idx}`,
+        name: raw.detectedLabel || 'Detected Dish',
+        aliases: [],
+        category: normalizeFoodCategory(raw.estimatedCategory, raw.detectedLabel),
+        dietaryType: 'veg',
+        defaultPortionG: grams,
+        portionLabel: `~${grams} g serving`,
+        source: 'AI Visual Estimate (Outside Curated IFCT Catalog)',
+        measurementType: 'recipe-estimate',
+        caloriesPer100g: cal100,
+        proteinPer100g: pro100,
+        carbsPer100g: carb100,
+        fatPer100g: fat100,
+        saturatedFatPer100g: null,
+        sugarPer100g: null,
+        fiberPer100g: fib100,
+        sodiumMgPer100g: null,
+      };
+
+      const built = buildDetectedItemFromFood(syntheticFood, grams, {
+        detectionId: `det-vision-est-${Date.now()}-${idx}`,
+        detectedLabel: raw.detectedLabel,
+        confidence,
+        uncertain: true,
+        uncertaintyNote:
+          raw.uncertaintyNote ||
+          'Outside our curated IFCT/ICMR catalog ΓÇö macros are visual estimates. Match a catalog dish below if desired.',
+        bbox,
+        portionEstimateNote:
+          raw.portionEstimateNote || `Approximate visual estimate (~${grams} g)`,
+      });
+      return {
+        ...built,
+        foodId: null,
+      };
+    }
+
+    // Honest unmatched item: do NOT invent nutrition numbers
+    return {
+      detectionId: `det-unmatched-${Date.now()}-${idx}`,
+      detectedLabel: raw.detectedLabel,
+      foodId: null,
+      foodName: raw.detectedLabel,
+      category: normalizeFoodCategory(raw.estimatedCategory, raw.detectedLabel),
+      confidence,
+      uncertain: true,
+      uncertaintyNote:
+        raw.uncertaintyNote ||
+        'Not found in our Indian nutrition database ΓÇö choose a close match below to calculate nutrients.',
+      portionEstimateNote:
+        raw.portionEstimateNote || `Approximate visual estimate (~${grams} g)`,
+      estimatedGrams: grams,
+      bbox,
+      nutrition: {
+        weightG: grams,
+        calories: 0,
+        proteinG: 0,
+        carbsG: 0,
+        fatG: 0,
+        saturatedFatG: null,
+        sugarG: null,
+        fiberG: null,
+        sodiumMg: null,
+      },
+      per100g: null,
+      health: {
+        label: 'Balanced choice',
+        secondaryFlags: [],
+        explanation: 'Nutrition data not available until matched to a database entry.',
+      },
+    };
+  });
+
+  const totals = calculateMealTotals(detectedItems);
+  const overallAssessment = assessCompleteMeal(detectedItems, totals);
+
+  const fallbackTitle = detectedItems
+    .slice(0, 3)
+    .map((item) => item.detectedLabel || item.foodName)
+    .join(', ');
+  const mealTitle = (parsed?.mealTitle || '').trim() || fallbackTitle;
+  const mealDescription =
+    (parsed?.mealDescription || '').trim() ||
+    `A plated meal consisting of ${detectedItems.map((item) => `${item.detectedLabel || item.foodName} (~${item.estimatedGrams} g)`).join(', ')}.`;
+
+  return {
+    analysisId: `vision-${Date.now()}`,
+    mode: 'live-vision',
+    engineLabel: 'Live AI Vision Pipeline (Connected)',
+    mealTitle,
+    mealDescription,
+    imageWidth: 1200,
+    imageHeight: 900,
+    items: detectedItems,
+    totals,
+    overallAssessment,
+  };
+}
+
 const app = express();
 app.use(express.json({ limit: '15mb' }));
 
@@ -1006,3 +1435,4 @@ async function startServer() {
 }
 
 startServer();
+
